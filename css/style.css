@@ -287,3 +287,22 @@ pre.code{background:#0c0c0c;border:1px solid var(--line);border-radius:10px;padd
   .cart-item>:last-child{grid-column:1/-1}
 }
 @media print{.site-header,.site-footer,.side,.toolbar,.modal-actions{display:none!important}}
+
+/* ---------- Loyalty card ---------- */
+.loyalty-card{position:relative;max-width:620px;padding:24px;border-radius:20px;border:1px solid var(--gold-d);overflow:hidden;
+  background:radial-gradient(ellipse at 100% 0%,rgba(201,162,75,.22),transparent 55%),linear-gradient(160deg,#1b1608,#0d0d0d);box-shadow:var(--shadow)}
+.lc-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;gap:10px}
+.lc-brand{font-family:var(--display);letter-spacing:.3em;font-size:18px;direction:ltr;background:linear-gradient(180deg,var(--gold2),var(--gold-d));-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:700}
+.lc-title{color:var(--muted);font-size:14px}
+.slots{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.slot{aspect-ratio:1/1;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:18px;color:var(--muted);border:1.5px dashed var(--line2);background:rgba(255,255,255,.02);transition:.3s}
+.slot.on{color:#08210f;background:radial-gradient(circle at 35% 30%,#6fe39a,#2e9c5a);border:1.5px solid #8ff0b4;box-shadow:0 0 16px rgba(80,200,120,.35)}
+.lc-foot{display:flex;justify-content:space-between;align-items:baseline;margin-top:18px;gap:10px;flex-wrap:wrap}
+.lc-foot b{font-size:26px;color:var(--gold2)}
+.reward-box{border:1px solid var(--gold);border-radius:var(--radius);padding:18px;margin-top:18px;max-width:620px;background:linear-gradient(135deg,rgba(201,162,75,.16),rgba(201,162,75,.04))}
+.reward-box .rv{font-size:28px;font-weight:800;color:var(--gold2)}
+.reward-banner{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:18px;padding:14px 18px;border-radius:var(--radius);border:1px solid var(--gold);background:linear-gradient(135deg,rgba(201,162,75,.22),rgba(201,162,75,.06))}
+.mini-slots{display:flex;gap:4px;flex-wrap:wrap}
+.mini-slots i{width:12px;height:12px;border-radius:50%;border:1px solid var(--line2)}
+.mini-slots i.on{background:#3fbf73;border-color:#6fe39a}
+@media (max-width:720px){.slots{gap:8px}.slot{font-size:15px}.loyalty-card{padding:16px}}

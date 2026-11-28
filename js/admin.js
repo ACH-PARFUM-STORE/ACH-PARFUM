@@ -62,7 +62,7 @@
   // =====================================================================
   const TABS = [
     ['perfumes', 'العطور'], ['families', 'العائلات العطرية'], ['notes', 'النوتات العطرية'],
-    ['orders', 'الطلبات'], ['customers', 'العملاء'], ['import', 'استيراد Excel / CSV']
+    ['orders', 'الطلبات'], ['customers', 'العملاء'], ['loyalty', 'بطاقات الولاء'], ['import', 'استيراد Excel / CSV']
   ];
   const tabs = {};
   let pane;
@@ -178,7 +178,7 @@
         st.cells[KEY(o.concentration, o.size)] = { price: String(Number(o.price)), available: o.is_available };
       });
     } else {
-      st.concs = ['x1', 'x3', 'x6'];
+      st.concs = ['ضربة 1', 'ضربة 3', 'ضربة 6'];
       st.sizes = ['10ml', '30ml', '50ml', '100ml'];
     }
 
@@ -592,6 +592,196 @@
   };
 
   // =====================================================================
+  // بطاقات الولاء
+  // الكتابة (تسجيل الشراء / تأكيد الاستعمال) تتم فقط عبر دوال محمية في الخادم.
+  // =====================================================================
+  tabs.loyalty = async function () {
+    let SLOTS = 10, MIN = 150;
+    const probe = await sb.from('loyalty_cards').select('id').limit(1);
+    if (probe.error) {
+      pane.innerHTML = `<div class="msg err">نظام الولاء غير مفعّل بعد في قاعدة البيانات. شغّل الملف <b>supabase/loyalty.sql</b> في Supabase SQL Editor ثم أعد فتح هذه الصفحة.<br><span class="muted" dir="ltr">${esc(errMsg(probe.error))}</span></div>`;
+      return;
+    }
+    try {
+      const [a, b] = await Promise.all([sb.rpc('loyalty_slots'), sb.rpc('loyalty_min_amount')]);
+      if (!a.error && a.data) SLOTS = Number(a.data);
+      if (!b.error && b.data) MIN = Number(b.data);
+    } catch (e) { /* نبقي القيم الافتراضية للعرض؛ الخادم هو المرجع */ }
+
+    const MODE = { free: 'عطر مجاني', discount: 'خصم على عطر' };
+    const RS = { pending: 'قيد التجهيز', available: 'متاحة', used: 'مستعملة' };
+    const nameOf = (p) => ((p && (p.first_name + ' ' + p.last_name).trim()) || (p && p.email) || '—');
+    let current = null;                 // الزبون المفتوح حالياً
+    const rewardRows = new Map();       // id -> مكافأة (للوحة المكافآت العامة)
+
+    pane.innerHTML = `<h2>بطاقات الولاء</h2>
+      <div id="lo-kpis" class="kpis"></div>
+      <div class="panel-box" style="margin-bottom:18px">
+        <h3 style="margin-top:0">البحث عن زبون بالبريد الإلكتروني</h3>
+        <form class="toolbar" id="lo-search" style="margin:0"><input id="lo-q" class="input" type="search" dir="ltr" placeholder="example@mail.com" autocomplete="off"><button class="btn" type="submit">بحث</button></form>
+        <div id="lo-results" style="margin-top:12px"></div>
+      </div>
+      <div id="lo-detail"></div>
+      <h3 style="margin-top:28px">المكافآت</h3>
+      <div id="lo-rewards"><div class="loader"></div></div>`;
+
+    // ---------- بحث ----------
+    const found = new Map();
+    $('#lo-search').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const q = $('#lo-q').value.replace(/[%,()*\\]/g, '').trim();
+      if (q.length < 2) return toast('اكتب جزءاً من البريد الإلكتروني', 'err');
+      const { data, error } = await sb.from('profiles').select('id,email,first_name,last_name,phone')
+        .ilike('email', `%${q}%`).order('email').limit(15);
+      if (error) return toast(errMsg(error), 'err');
+      found.clear(); data.forEach((p) => found.set(p.id, p));
+      const box = $('#lo-results');
+      if (!data.length) { box.innerHTML = '<span class="muted">لا يوجد زبون بهذا البريد. (يجب أن يكون الزبون قد أنشأ حساباً في الموقع.)</span>'; return; }
+      if (data.length === 1) { box.innerHTML = ''; return openCustomer(data[0]); }
+      box.innerHTML = data.map((p) => `<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line)">
+        <span><b>${esc(nameOf(p))}</b> <span class="muted" dir="ltr">${esc(p.email)}</span></span>
+        <button class="btn btn-ghost btn-sm" data-pick="${esc(p.id)}" type="button">فتح البطاقة</button></div>`).join('');
+    });
+
+    async function openCustomer(u) {
+      current = u;
+      try { await showCustomer(u); } catch (e) { $('#lo-detail').innerHTML = `<div class="msg err">${esc(errMsg(e))}</div>`; }
+    }
+
+    // ---------- بطاقة زبون ----------
+    async function showCustomer(u) {
+      const box = $('#lo-detail');
+      box.innerHTML = LOADER;
+      const [cards, tx, rw] = await Promise.all([
+        sb.from('loyalty_cards').select('*').eq('user_id', u.id).order('id', { ascending: false }),
+        sb.from('loyalty_transactions').select('*').eq('user_id', u.id).order('created_at', { ascending: false }).limit(300),
+        sb.from('loyalty_rewards').select('*').eq('user_id', u.id).order('created_at', { ascending: false })
+      ]);
+      const err = cards.error || tx.error || rw.error;
+      if (err) throw err;
+      const active = cards.data.find((c) => c.status === 'active');
+      const filled = active ? Math.min(active.filled, SLOTS) : 0;
+      const done = cards.data.filter((c) => c.status === 'completed').length;
+      const slots = Array.from({ length: SLOTS }, (_, i) => `<div class="slot${i < filled ? ' on' : ''}">${i < filled ? '✓' : i + 1}</div>`).join('');
+
+      box.innerHTML = `<div class="panel-box">
+        <div class="toolbar" style="margin-bottom:6px"><h3 style="margin:0">${esc(nameOf(u))}</h3>
+          <span class="muted" dir="ltr">${esc(u.email)}</span>${u.phone ? `<span class="muted" dir="ltr">${esc(u.phone)}</span>` : ''}
+          <span class="spacer"></span><span class="chip gold">بطاقات مكتملة: ${done}</span></div>
+        <div class="grid2" style="align-items:start;margin-top:12px">
+          <div><div class="loyalty-card" style="max-width:none"><div class="lc-head"><span class="lc-brand">ACH PARFUM</span><span class="lc-title">بطاقة الولاء</span></div>
+            <div class="slots">${slots}</div>
+            <div class="lc-foot"><div><b>${filled}</b> <span class="muted">من ${SLOTS}</span></div><div class="muted">باقي ${SLOTS - filled}</div></div></div></div>
+          <form id="lo-form" class="panel-box" style="background:var(--bg2)">
+            <h4 style="margin-top:0" class="gold">تسجيل عملية شراء</h4>
+            <div class="field"><label class="lbl" for="lo-amount">المبلغ المدفوع (${esc(A.cfg.CURRENCY || '')})</label>
+              <input id="lo-amount" class="input" type="number" min="0" step="any" inputmode="decimal" required></div>
+            <div class="field"><label class="lbl" for="lo-note">ملاحظة (اختياري)</label><input id="lo-note" class="input" maxlength="300"></div>
+            <div id="lo-hint" class="muted" style="min-height:24px;margin-bottom:8px"></div>
+            <button class="btn btn-block" id="lo-submit" type="submit">تسجيل الشراء</button>
+            <p class="muted" style="font-size:13px;margin:10px 0 0">سجّل العملية بعد إتمام الدفع فقط. ${esc(fmt(MIN))} أو أكثر = خانة واحدة، وأقل من ذلك لا يُحتسب.</p>
+          </form></div></div>
+
+        <h4 style="margin:22px 0 8px" class="gold">سجل عمليات الشراء</h4>
+        <div class="table-wrap"><table class="t" style="min-width:520px"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>الاحتساب</th><th>البطاقة</th><th>ملاحظة</th></tr></thead><tbody>
+        ${tx.data.map((t) => `<tr><td>${esc(fmtDate(t.created_at))}</td><td>${esc(fmt(t.amount))}</td>
+          <td>${t.counted ? '<span style="color:var(--ok)">✓ خانة</span>' : '<span class="muted">لم تُحتسب</span>'}</td><td>#${t.card_id}</td><td>${esc(t.note)}</td></tr>`).join('')
+          || '<tr><td colspan="5" class="center muted" style="padding:20px">لا توجد عمليات بعد.</td></tr>'}</tbody></table></div>
+        ${tx.data.length >= 300 ? '<p class="muted" style="font-size:13px">عرض آخر 300 عملية.</p>' : ''}
+
+        <h4 style="margin:22px 0 8px" class="gold">مكافآت الزبون</h4>
+        <div class="table-wrap"><table class="t" style="min-width:520px"><thead><tr><th>القيمة</th><th>الحالة</th><th>أُنشئت</th><th>الاستعمال</th><th></th></tr></thead><tbody>
+        ${rw.data.map((r) => `<tr><td><b>${esc(fmt(r.value))}</b></td><td>${esc(RS[r.status])}</td><td>${esc(fmtDate(r.created_at))}</td>
+          <td>${r.status === 'used' ? esc(`${MODE[r.used_mode] || ''} — ${fmtDate(r.used_at)}${r.used_note ? ' — ' + r.used_note : ''}`) : '—'}</td>
+          <td>${r.status === 'available' ? `<button class="btn btn-sm" type="button" data-redeem-own="${r.id}" data-value="${esc(r.value)}">تأكيد الاستعمال</button>` : ''}</td></tr>`).join('')
+          || '<tr><td colspan="5" class="center muted" style="padding:20px">لا توجد مكافآت بعد.</td></tr>'}</tbody></table></div></div>`;
+
+      const amountEl = $('#lo-amount'), hint = $('#lo-hint');
+      amountEl.addEventListener('input', () => {
+        const a = Number(amountEl.value);
+        hint.innerHTML = !amountEl.value ? '' : !(a > 0) ? '' : a >= MIN
+          ? `<span style="color:var(--ok)">✓ ستُملأ خانة واحدة</span>` : `لن تُحتسب (أقل من ${esc(fmt(MIN))})`;
+      });
+      $('#lo-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const amount = Number(amountEl.value);
+        if (!isFinite(amount) || amount <= 0) return toast('أدخل مبلغاً صحيحاً', 'err');
+        if (!confirm(`تسجيل عملية شراء بمبلغ ${fmt(amount)} للزبون «${nameOf(u)}»؟\nلا يمكن حذف العملية بعد تسجيلها.`)) return;
+        const btn = $('#lo-submit');
+        btn.disabled = true;
+        const { data, error } = await sb.rpc('admin_record_purchase', { p_email: u.email, p_amount: amount, p_note: $('#lo-note').value.trim() });
+        if (error) { btn.disabled = false; return toast(errMsg(error), 'err'); }
+        if (data.completed) alert(`🎉 اكتملت بطاقة الزبون!\nقيمة مكافأته: ${fmt(data.reward_value)}\nبدأت له بطاقة جديدة فارغة.`);
+        else if (data.counted) toast(`تم ملء الخانة (${data.filled}/${data.slots})`);
+        else toast('سُجّلت العملية لكنها أقل من الحد ولم تُحتسب');
+        try { await Promise.all([showCustomer(u), loadRewards()]); } catch (er) { toast(errMsg(er), 'err'); }
+      });
+    }
+
+    // ---------- تأكيد استعمال مكافأة ----------
+    function redeem(rewardId, value, label) {
+      const m = openModal(`<h3>تأكيد استعمال المكافأة</h3>
+        <p>الزبون: <b>${esc(label)}</b> — القيمة: <b class="gold">${esc(fmt(value))}</b></p>
+        <div class="field"><label class="check"><input type="radio" name="lo-mode" value="free" checked> عطر مجاني بقيمة المكافأة أو أقل</label></div>
+        <div class="field"><label class="check"><input type="radio" name="lo-mode" value="discount"> خصم من سعر عطر أغلى</label></div>
+        <div class="field"><label class="lbl">ملاحظة (اسم العطر، المبلغ المدفوع...)</label><input id="lo-rnote" class="input" maxlength="300"></div>
+        <div class="msg info">لا يمكن التراجع: بعد التأكيد تصبح المكافأة «مستعملة» ولا تُستعمل مرة ثانية.</div>
+        <div id="lo-rmsg"></div>
+        <div class="modal-actions"><button class="btn btn-ghost" id="lo-rc" type="button">إلغاء</button><button class="btn" id="lo-rok" type="button">تأكيد الاستعمال</button></div>`);
+      $('#lo-rc', m.el).addEventListener('click', m.close);
+      $('#lo-rok', m.el).addEventListener('click', async () => {
+        const btn = $('#lo-rok', m.el);
+        btn.disabled = true;
+        const mode = ($('input[name=lo-mode]:checked', m.el) || {}).value;
+        const { error } = await sb.rpc('admin_redeem_reward', { p_reward_id: rewardId, p_mode: mode, p_note: $('#lo-rnote', m.el).value.trim() });
+        if (error) { btn.disabled = false; $('#lo-rmsg').innerHTML = `<div class="msg err">${esc(errMsg(error))}</div>`; return; }
+        m.close(); toast('تم تسجيل استعمال المكافأة');
+        try { await Promise.all([current ? showCustomer(current) : null, loadRewards()]); } catch (er) { toast(errMsg(er), 'err'); }
+      });
+    }
+
+    // ---------- كل المكافآت ----------
+    async function loadRewards() {
+      const rows = await fetchAll((a, b) => sb.from('loyalty_rewards')
+        .select('*,profiles(first_name,last_name,email,phone)').order('created_at', { ascending: false }).range(a, b));
+      rewardRows.clear(); rows.forEach((r) => rewardRows.set(r.id, r));
+      const open = rows.filter((r) => r.status !== 'used'), used = rows.filter((r) => r.status === 'used');
+      $('#lo-kpis').innerHTML = `<div class="kpi"><b>${open.length}</b><span>مكافآت متاحة</span></div>
+        <div class="kpi"><b>${esc(fmt(open.reduce((s, r) => s + Number(r.value), 0)))}</b><span>قيمتها الإجمالية</span></div>
+        <div class="kpi"><b>${used.length}</b><span>مكافآت مستعملة</span></div>`;
+      const who = (r) => `<b>${esc(nameOf(r.profiles))}</b><div class="muted" dir="ltr" style="text-align:start;font-size:13px">${esc((r.profiles && r.profiles.email) || '')}</div>`;
+      $('#lo-rewards').innerHTML = `
+        <div class="table-wrap"><table class="t"><thead><tr><th>الزبون</th><th>القيمة</th><th>الحالة</th><th>التاريخ</th><th></th></tr></thead><tbody>
+        ${open.map((r) => `<tr><td>${who(r)}</td><td><b>${esc(fmt(r.value))}</b></td><td>${esc(RS[r.status])}</td><td>${esc(fmtDate(r.created_at))}</td>
+          <td><div class="t-actions"><button class="btn btn-ghost btn-sm" type="button" data-open-user="${r.id}">فتح البطاقة</button>
+          ${r.status === 'available' ? `<button class="btn btn-sm" type="button" data-redeem="${r.id}">تأكيد الاستعمال</button>` : ''}</div></td></tr>`).join('')
+          || '<tr><td colspan="5" class="center muted" style="padding:20px">لا توجد مكافآت متاحة.</td></tr>'}</tbody></table></div>
+        <h4 style="margin:22px 0 8px" class="gold">سجل المكافآت المستعملة</h4>
+        <div class="table-wrap"><table class="t"><thead><tr><th>الزبون</th><th>القيمة</th><th>الاستعمال</th><th>تاريخ الاستعمال</th><th>ملاحظة</th></tr></thead><tbody>
+        ${used.map((r) => `<tr><td>${who(r)}</td><td>${esc(fmt(r.value))}</td><td>${esc(MODE[r.used_mode] || '—')}</td><td>${esc(fmtDate(r.used_at))}</td><td>${esc(r.used_note)}</td></tr>`).join('')
+          || '<tr><td colspan="5" class="center muted" style="padding:20px">لا توجد مكافآت مستعملة بعد.</td></tr>'}</tbody></table></div>`;
+    }
+
+    // ---------- الأحداث (تفويض على اللوحة) ----------
+    pane.addEventListener('click', (e) => {
+      const pick = e.target.closest('[data-pick]');
+      if (pick) { const u = found.get(pick.dataset.pick); if (u) openCustomer(u); return; }
+      const ro = e.target.closest('[data-redeem-own]');
+      if (ro && current) return redeem(Number(ro.dataset.redeemOwn), ro.dataset.value, nameOf(current));
+      const rd = e.target.closest('[data-redeem]');
+      if (rd) { const r = rewardRows.get(Number(rd.dataset.redeem)); if (r) redeem(r.id, r.value, nameOf(r.profiles)); return; }
+      const ou = e.target.closest('[data-open-user]');
+      if (ou) {
+        const r = rewardRows.get(Number(ou.dataset.openUser));
+        if (r && r.profiles) { openCustomer({ id: r.user_id, email: r.profiles.email, first_name: r.profiles.first_name, last_name: r.profiles.last_name, phone: r.profiles.phone });
+          $('#lo-detail').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+      }
+    });
+
+    await loadRewards();
+  };
+
+  // =====================================================================
   // الاستيراد من Excel / CSV
   // =====================================================================
   const ALIAS = {
@@ -829,12 +1019,11 @@
   };
 
   // =====================================================================
- async function start() {
+  async function start() {
     root.innerHTML = LOADER;
     const u = await A.getUser();
     if (!u) return viewLogin();
-    const isAdm = (await A.isAdmin()) || (u.email && u.email.toLowerCase() === 'achparfum1@gmail.com');
-    if (!isAdm) return viewDenied();
+    if (!(await A.isAdmin())) return viewDenied();
     viewShell();
   }
   start();

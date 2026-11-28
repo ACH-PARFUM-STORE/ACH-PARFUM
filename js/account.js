@@ -89,16 +89,66 @@
       sb.from('profiles').select('*').eq('id', user.id).maybeSingle(), A.isAdmin()
     ]);
     const p = prof || { first_name: '', last_name: '', phone: '', address: '' };
+    let loyalty = null;
+    try { const lr = await sb.rpc('my_loyalty'); if (!lr.error) loyalty = lr.data; } catch (e) { /* نظام الولاء غير مفعّل بعد */ }
     acct.innerHTML = `<div class="page-head" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
         <div><h1>مرحباً ${esc(p.first_name || '')}</h1><div class="muted" dir="ltr" style="text-align:start">${esc(user.email)}</div></div>
         <div style="display:flex;gap:8px">${admin ? '<a class="btn btn-sm" href="admin.html">لوحة التحكم</a>' : ''}<button class="btn btn-ghost btn-sm" id="logout">خروج</button></div>
       </div>
-      <div class="tabs"><button class="tab on" data-v="profile">بياناتي</button><button class="tab" data-v="favs">المفضلة</button><button class="tab" data-v="orders">طلباتي</button></div>
+      <div id="reward-note"></div>
+      <div class="tabs">${loyalty ? '<button class="tab on" data-v="loyalty">بطاقة الولاء</button>' : ''}<button class="tab${loyalty ? '' : ' on'}" data-v="profile">بياناتي</button><button class="tab" data-v="favs">المفضلة</button><button class="tab" data-v="orders">طلباتي</button></div>
       <div id="tab-body" style="padding-bottom:40px"></div>`;
     $('#logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
     const body = $('#tab-body');
 
+    const MODE = { free: 'عطر مجاني', discount: 'خصم على عطر' };
+    const RSTATUS = { pending: 'قيد التجهيز', available: 'متاحة', used: 'مستعملة' };
+
+    // إشعار عند اكتمال البطاقة: شريط دائم ما دامت هناك مكافأة غير مستعملة + تنبيه مرة واحدة لكل مكافأة
+    function rewardNotice(L) {
+      const open = (L.rewards || []).filter((r) => r.status === 'available');
+      $('#reward-note').innerHTML = open.length
+        ? `<div class="reward-banner"><div><b>🎉 مبروك! اكتملت بطاقة الولاء</b><div class="muted">لديك ${open.length > 1 ? open.length + ' مكافآت' : 'مكافأة'} بقيمة ${open.map((r) => esc(fmt(r.value))).join(' و ')} — أحضر حسابك إلى المحل لاستعمالها.</div></div>
+           ${loyalty ? '<button class="btn btn-sm" id="go-loyalty" type="button">عرض البطاقة</button>' : ''}</div>` : '';
+      const go = $('#go-loyalty');
+      if (go) go.addEventListener('click', () => { const t = $('.tab[data-v=loyalty]', acct); if (t) t.click(); });
+      open.forEach((r) => {
+        const k = 'ach_reward_seen_' + r.id;
+        try { if (!localStorage.getItem(k)) { localStorage.setItem(k, '1'); A.toast('🎉 اكتملت بطاقة الولاء! مكافأتك ' + fmt(r.value)); } } catch (e) { /* تجاهل */ }
+      });
+    }
+    if (loyalty) rewardNotice(loyalty);
+
     const views = {
+      async loyalty() {
+        body.innerHTML = '<div class="loader"></div>';
+        const { data: L, error } = await sb.rpc('my_loyalty');
+        if (error) return A.showError(body, error);
+        loyalty = L; rewardNotice(L);
+        const n = L.slots, f = Math.min(L.filled, n);
+        const slots = Array.from({ length: n }, (_, i) => `<div class="slot${i < f ? ' on' : ''}">${i < f ? '✓' : i + 1}</div>`).join('');
+        const open = L.rewards.filter((r) => r.status !== 'used');
+        const used = L.rewards.filter((r) => r.status === 'used');
+        body.innerHTML = `<div class="loyalty-card">
+            <div class="lc-head"><span class="lc-brand">ACH PARFUM</span><span class="lc-title">بطاقة الولاء</span></div>
+            <div class="slots">${slots}</div>
+            <div class="lc-foot"><div><b>${f}</b> <span class="muted">من ${n} خانات</span></div>
+              <div class="muted">${f >= n ? 'اكتملت' : `باقي ${n - f} ${n - f === 1 ? 'عملية شراء' : 'عمليات شراء'}`}</div></div>
+            <div class="progress"><i style="width:${Math.round(f / n * 100)}%"></i></div>
+          </div>
+          <p class="muted" style="max-width:620px">كل عملية شراء بقيمة <b class="gold">${esc(fmt(L.min_amount))}</b> أو أكثر تمنحك خانة واحدة (خانة واحدة كحد أقصى لكل عملية).
+            عند اكتمال الخانات تحصل على مكافأة بقيمة متوسط مشترياتك، وتبدأ بطاقة جديدة تلقائياً.</p>
+          ${L.completed_cards ? `<p class="muted">بطاقات مكتملة سابقاً: <b class="gold">${L.completed_cards}</b></p>` : ''}
+          ${open.map((r) => `<div class="reward-box">
+              <div class="muted">${r.status === 'pending' ? 'مكافأتك قيد التجهيز' : '🎁 مكافأتك متاحة'}</div>
+              <div class="rv">${esc(fmt(r.value))}</div>
+              <p style="margin:8px 0 0" class="muted">اختر عند الاستعمال في المحل: عطراً مجانياً بقيمة المكافأة أو أقل، أو خصماً من سعر عطر أغلى (مثال: مكافأة 450 على عطر 1000 تدفع 550). لا تُحوَّل إلى مال نقدي.</p>
+              <span class="status ${r.status === 'available' ? 'completed' : 'new'}" style="margin-top:10px">${esc(RSTATUS[r.status])}</span></div>`).join('')}
+          ${used.length ? `<h3 style="margin-top:26px">المكافآت السابقة</h3>
+            <div class="table-wrap" style="max-width:620px"><table class="t" style="min-width:0"><thead><tr><th>القيمة</th><th>الاستعمال</th><th>التاريخ</th><th>الحالة</th></tr></thead><tbody>
+            ${used.map((r) => `<tr><td>${esc(fmt(r.value))}</td><td>${esc(MODE[r.used_mode] || '—')}</td><td>${esc(fmtDate(r.used_at))}</td><td><span class="status cancelled" style="color:var(--muted);border-color:var(--line2)">${esc(RSTATUS.used)}</span></td></tr>`).join('')}
+            </tbody></table></div>` : ''}`;
+      },
       profile() {
         body.innerHTML = `<div class="panel-box" style="max-width:560px">
           <h3>بياناتي</h3><div id="p-msg"></div>
@@ -164,7 +214,7 @@
       $$('.tab', acct).forEach((x) => x.classList.toggle('on', x === t));
       views[t.dataset.v]();
     }));
-    views.profile();
+    (loyalty ? views.loyalty : views.profile)();
   }
 
   async function render() {
