@@ -609,7 +609,7 @@
     } catch (e) { /* نبقي القيم الافتراضية للعرض؛ الخادم هو المرجع */ }
 
     const MODE = { free: 'عطر مجاني', discount: 'خصم على عطر' };
-    const RS = { pending: 'قيد التجهيز', available: 'متاحة', used: 'مستعملة' };
+    const RS = { pending: 'قيد التجهيز', available: 'متاحة', used: 'مستعملة', cancelled: 'مُلغاة' };
     const nameOf = (p) => ((p && (p.first_name + ' ' + p.last_name).trim()) || (p && p.email) || '—');
     let current = null;                 // الزبون المفتوح حالياً
     const rewardRows = new Map();       // id -> مكافأة (للوحة المكافآت العامة)
@@ -683,10 +683,14 @@
           </form></div></div>
 
         <h4 style="margin:22px 0 8px" class="gold">سجل عمليات الشراء</h4>
-        <div class="table-wrap"><table class="t" style="min-width:520px"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>الاحتساب</th><th>البطاقة</th><th>ملاحظة</th></tr></thead><tbody>
-        ${tx.data.map((t) => `<tr><td>${esc(fmtDate(t.created_at))}</td><td>${esc(fmt(t.amount))}</td>
-          <td>${t.counted ? '<span style="color:var(--ok)">✓ خانة</span>' : '<span class="muted">لم تُحتسب</span>'}</td><td>#${t.card_id}</td><td>${esc(t.note)}</td></tr>`).join('')
-          || '<tr><td colspan="5" class="center muted" style="padding:20px">لا توجد عمليات بعد.</td></tr>'}</tbody></table></div>
+        <div class="table-wrap"><table class="t" style="min-width:520px"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>الاحتساب</th><th>البطاقة</th><th>ملاحظة</th><th></th></tr></thead><tbody>
+        ${tx.data.map((t) => `<tr${t.voided_at ? ' style="opacity:.6"' : ''}><td>${esc(fmtDate(t.created_at))}</td>
+          <td${t.voided_at ? ' style="text-decoration:line-through"' : ''}>${esc(fmt(t.amount))}</td>
+          <td>${t.voided_at ? '<span style="color:var(--danger)">مُلغاة</span>' : t.counted ? '<span style="color:var(--ok)">✓ خانة</span>' : '<span class="muted">لم تُحتسب</span>'}</td>
+          <td>#${t.card_id}</td>
+          <td>${esc(t.note)}${t.voided_at ? `<div style="color:var(--danger);font-size:13px">سبب الحذف: ${esc(t.void_reason)} — ${esc(fmtDate(t.voided_at))}</div>` : ''}</td>
+          <td>${t.voided_at ? '' : `<button class="btn btn-danger btn-sm" type="button" data-void="${t.id}" data-counted="${t.counted ? 1 : 0}">${t.counted ? 'حذف الخانة' : 'حذف العملية'}</button>`}</td></tr>`).join('')
+          || '<tr><td colspan="6" class="center muted" style="padding:20px">لا توجد عمليات بعد.</td></tr>'}</tbody></table></div>
         ${tx.data.length >= 300 ? '<p class="muted" style="font-size:13px">عرض آخر 300 عملية.</p>' : ''}
 
         <h4 style="margin:22px 0 8px" class="gold">مكافآت الزبون</h4>
@@ -718,6 +722,19 @@
       });
     }
 
+    // ---------- حذف خانة سُجّلت بالخطأ (إلغاء العملية: تبقى في السجل مشطوبة) ----------
+    async function voidTx(id, counted) {
+      const reason = prompt((counted ? 'سيتم سحب الخانة من هذا الزبون' : 'سيتم إلغاء هذه العملية') +
+        '، وتبقى العملية في السجل مشطوبة.\nاكتب سبب الحذف (مثال: سُجّلت للزبون الخطأ):');
+      if (reason === null) return;
+      if (reason.trim().length < 2) return toast('اكتب سبب الحذف', 'err');
+      const { data, error } = await sb.rpc('admin_void_transaction', { p_tx_id: id, p_reason: reason.trim() });
+      if (error) return toast(errMsg(error), 'err');
+      toast(data.reward_cancelled ? 'تم حذف الخانة وإلغاء المكافأة، وعادت البطاقة نشطة'
+        : data.was_counted ? 'تم حذف الخانة' : 'تم إلغاء العملية');
+      try { await Promise.all([current ? showCustomer(current) : null, loadRewards()]); } catch (er) { toast(errMsg(er), 'err'); }
+    }
+
     // ---------- تأكيد استعمال مكافأة ----------
     function redeem(rewardId, value, label) {
       const m = openModal(`<h3>تأكيد استعمال المكافأة</h3>
@@ -745,7 +762,7 @@
       const rows = await fetchAll((a, b) => sb.from('loyalty_rewards')
         .select('*,profiles(first_name,last_name,email,phone)').order('created_at', { ascending: false }).range(a, b));
       rewardRows.clear(); rows.forEach((r) => rewardRows.set(r.id, r));
-      const open = rows.filter((r) => r.status !== 'used'), used = rows.filter((r) => r.status === 'used');
+      const open = rows.filter((r) => r.status === 'pending' || r.status === 'available'), used = rows.filter((r) => r.status === 'used');
       $('#lo-kpis').innerHTML = `<div class="kpi"><b>${open.length}</b><span>مكافآت متاحة</span></div>
         <div class="kpi"><b>${esc(fmt(open.reduce((s, r) => s + Number(r.value), 0)))}</b><span>قيمتها الإجمالية</span></div>
         <div class="kpi"><b>${used.length}</b><span>مكافآت مستعملة</span></div>`;
@@ -766,6 +783,8 @@
     pane.addEventListener('click', (e) => {
       const pick = e.target.closest('[data-pick]');
       if (pick) { const u = found.get(pick.dataset.pick); if (u) openCustomer(u); return; }
+      const vd = e.target.closest('[data-void]');
+      if (vd && current) return voidTx(Number(vd.dataset.void), vd.dataset.counted === '1');
       const ro = e.target.closest('[data-redeem-own]');
       if (ro && current) return redeem(Number(ro.dataset.redeemOwn), ro.dataset.value, nameOf(current));
       const rd = e.target.closest('[data-redeem]');
