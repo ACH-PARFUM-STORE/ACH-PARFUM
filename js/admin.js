@@ -652,13 +652,32 @@
     async function showCustomer(u) {
       const box = $('#lo-detail');
       box.innerHTML = LOADER;
-      const [cards, tx, rw] = await Promise.all([
+      const [cards, tx, rw, fav] = await Promise.all([
         sb.from('loyalty_cards').select('*').eq('user_id', u.id).order('id', { ascending: false }),
         sb.from('loyalty_transactions').select('*').eq('user_id', u.id).order('created_at', { ascending: false }).limit(300),
-        sb.from('loyalty_rewards').select('*').eq('user_id', u.id).order('created_at', { ascending: false })
+        sb.from('loyalty_rewards').select('*').eq('user_id', u.id).order('created_at', { ascending: false }),
+        sb.from('favorites').select('created_at,perfume:perfumes(id,name,brand,family:families(name),perfume_notes(layer,note:notes(id,name)))')
+          .eq('user_id', u.id).order('created_at', { ascending: false })
       ]);
       const err = cards.error || tx.error || rw.error;
       if (err) throw err;
+
+      // مفضلات الزبون + النوتات والعائلات الأكثر تكراراً فيها
+      const favRows = fav.error ? null : fav.data.filter((f) => f.perfume);
+      const tally = (arr) => {
+        const m = new Map();
+        arr.forEach((n) => m.set(n, (m.get(n) || 0) + 1));
+        return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+      };
+      const noteTop = favRows ? tally(favRows.flatMap((f) => (f.perfume.perfume_notes || []).map((pn) => pn.note && pn.note.name).filter(Boolean))) : [];
+      const famTop = favRows ? tally(favRows.map((f) => f.perfume.family && f.perfume.family.name).filter(Boolean)) : [];
+      const favHtml = !favRows
+        ? '<div class="msg info">لعرض المفضلة شغّل ملف supabase/loyalty.sql المحدَّث في Supabase.</div>'
+        : favRows.length
+          ? `<div class="chips" style="margin-bottom:12px">${favRows.map((f) => `<a class="chip gold" dir="ltr" target="_blank" rel="noopener" href="product.html?id=${f.perfume.id}">${esc(f.perfume.name)}${f.perfume.brand ? ' — ' + esc(f.perfume.brand) : ''}</a>`).join('')}</div>
+            ${noteTop.length ? `<div class="muted" style="margin-bottom:6px">النوتات الأكثر تكراراً في مفضلته:</div><div class="chips" style="margin-bottom:10px">${noteTop.map(([n, c]) => `<span class="chip">${esc(n)} ×${c}</span>`).join('')}</div>` : ''}
+            ${famTop.length ? `<div class="muted" style="margin-bottom:6px">العائلات العطرية:</div><div class="chips">${famTop.map(([n, c]) => `<span class="chip">${esc(n)} ×${c}</span>`).join('')}</div>` : ''}`
+          : '<span class="muted">لم يضف هذا الزبون أي عطر إلى المفضلة بعد.</span>';
       const active = cards.data.find((c) => c.status === 'active');
       const filled = active ? Math.min(active.filled, SLOTS) : 0;
       const done = cards.data.filter((c) => c.status === 'completed').length;
@@ -681,6 +700,9 @@
             <button class="btn btn-block" id="lo-submit" type="submit">تسجيل الشراء</button>
             <p class="muted" style="font-size:13px;margin:10px 0 0">سجّل العملية بعد إتمام الدفع فقط. ${esc(fmt(MIN))} أو أكثر = خانة واحدة، وأقل من ذلك لا يُحتسب.</p>
           </form></div></div>
+
+        <h4 style="margin:22px 0 8px" class="gold">العطور المفضلة عند الزبون (${favRows ? favRows.length : 0})</h4>
+        ${favHtml}
 
         <h4 style="margin:22px 0 8px" class="gold">سجل عمليات الشراء</h4>
         <div class="table-wrap"><table class="t" style="min-width:520px"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>الاحتساب</th><th>البطاقة</th><th>ملاحظة</th><th></th></tr></thead><tbody>

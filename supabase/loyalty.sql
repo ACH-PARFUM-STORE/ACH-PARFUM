@@ -393,3 +393,8 @@ end $$;
 
 revoke all on function public.my_loyalty() from public, anon;
 grant execute on function public.my_loyalty() to authenticated;
+
+-- ---------- المدير: يقرأ مفضلات الزبائن (ليعرف ما يحبونه من الروائح) ----------
+-- الزبون يبقى يرى مفضلته فقط (سياسة favorites_own)، والمدير يُضاف له حق القراءة.
+drop policy if exists favorites_admin_read on public.favorites;
+create policy favorites_admin_read on public.favorites for select using (public.is_admin());
