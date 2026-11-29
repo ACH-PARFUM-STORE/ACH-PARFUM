@@ -12,8 +12,8 @@ window.ACH = {
   // اختياري: رقم واتساب للتواصل بصيغة دولية بدون + مثل 213550000000
   WHATSAPP: "",
     SOCIAL: {
-    facebook: "",
-    instagram: "",
-    tiktok: ""
+    facebook: "https://www.facebook.com/profile.php?id=61551710707931",
+    instagram: "https://www.instagram.com/ach_perfum20?gwpx=MWs5cjYxNjU2a2dybQ==",
+    tiktok: "https://www.tiktok.com/@ach.parfum?_r=1&_t=ZS-9BoninxXvfw"
   },
 };
