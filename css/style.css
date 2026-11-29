@@ -306,3 +306,16 @@ pre.code{background:#0c0c0c;border:1px solid var(--line);border-radius:10px;padd
 .mini-slots i{width:12px;height:12px;border-radius:50%;border:1px solid var(--line2)}
 .mini-slots i.on{background:#3fbf73;border-color:#6fe39a}
 @media (max-width:720px){.slots{gap:8px}.slot{font-size:15px}.loyalty-card{padding:16px}}
+
+/* ---------- Social links ---------- */
+.social{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin:14px 0 6px}
+.social-link{padding:7px 20px;border-radius:999px;border:1px solid var(--gold-d);color:var(--gold2);font-size:15px;transition:.2s}
+.social-link:hover{background:rgba(201,162,75,.14);border-color:var(--gold);transform:translateY(-1px)}
+
+/* ---------- Top social bar + hero social ---------- */
+.topbar{background:linear-gradient(90deg,#14110a,#0d0b07);border-bottom:1px solid var(--line);padding:6px 0;font-size:14px;color:var(--muted)}
+.topbar .container{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+.topbar .social-link{padding:2px 14px;font-size:13px}
+.hero-social{margin-top:26px}
+.hero-social .social{margin:8px 0 0}
+.hero-social .social-link{padding:9px 26px;font-size:16px;background:rgba(201,162,75,.08)}

@@ -90,12 +90,27 @@
   };
   const BOTTLE = '<svg class="bottle" viewBox="0 0 100 140" fill="none" stroke="#c9a24b" stroke-width="1.4"><rect x="38" y="6" width="24" height="16" rx="3"/><rect x="45" y="22" width="10" height="10"/><rect x="18" y="32" width="64" height="100" rx="12"/><path d="M30 64h40" opacity=".5"/><circle cx="50" cy="94" r="13" opacity=".6"/></svg>';
 
+  // روابط الحسابات (تظهر فقط التي كُتب لها رابط https في config.js)
+  function socialLinks() {
+    const S = cfg.SOCIAL || {};
+    return [['facebook', 'فيسبوك'], ['instagram', 'إنستغرام'], ['tiktok', 'تيك توك']]
+      .map(([k, label]) => { const u = safeUrl(S[k]); return u ? `<a class="social-link" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${label}</a>` : ''; })
+      .join('');
+  }
+
   function layout(active) {
     if (!configured) {
       const b = document.createElement('div');
       b.className = 'config-banner';
       b.textContent = 'المتجر غير مربوط بقاعدة البيانات بعد: عدّل ملف js/config.js وضع رابط Supabase والمفتاح العام.';
       document.body.prepend(b);
+    }
+    const topSoc = socialLinks();
+    if (topSoc && active !== 'admin') {
+      const bar = document.createElement('div');
+      bar.className = 'topbar';
+      bar.innerHTML = `<div class="container"><span>تابعنا على</span>${topSoc}</div>`;
+      document.body.prepend(bar);
     }
     const link = (key, href, label) => `<a href="${href}" class="${active === key ? 'active' : ''}">${label}</a>`;
     const h = $('#site-header');
@@ -124,8 +139,10 @@
     if (f) {
       f.className = 'site-footer';
       const wa = cfg.WHATSAPP ? `<a href="https://wa.me/${esc(cfg.WHATSAPP)}" target="_blank" rel="noopener">واتساب</a>` : '';
+      const soc = socialLinks();
       f.innerHTML = `<div class="container">
         <div class="logo"><span class="logo-mark" style="font-size:24px">ACH</span><span class="logo-sub">PARFUM</span></div>
+        ${soc ? `<div class="social"><span class="muted">تابعنا على</span>${soc}</div>` : ''}
         <nav><a href="index.html">الرئيسية</a><a href="shop.html">العطور</a><a href="account.html">حسابي</a><a href="cart.html">السلة</a>${wa}</nav>
         <div>عطور مركّبة حسب الطلب — تركيز وحجم على ذوقك</div>
         <div style="margin-top:6px;font-size:12px">© ${new Date().getFullYear()} ACH PARFUM</div></div>`;
@@ -292,6 +309,6 @@
     getCart, saveCart, addToCart, cartCount,
     getUser, isAdmin, layout, needConfig,
     loadCatalog, loadPerfume, loadFamilies, loadNotes, normalizePerfume, rank, PERFUME_SELECT,
-    getFavs, toggleFav, bindFavs, noteCircle, card, showError, BOTTLE, ICONS
+    getFavs, toggleFav, bindFavs, noteCircle, card, showError, BOTTLE, ICONS, socialLinks
   };
 })();

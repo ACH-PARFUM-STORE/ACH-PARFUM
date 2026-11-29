@@ -9,6 +9,9 @@
     location.href = 'shop.html' + (q ? '?q=' + encodeURIComponent(q) : '');
   });
 
+  const heroSoc = A.socialLinks();
+  if (heroSoc) $('.hero .container').insertAdjacentHTML('beforeend', `<div class="hero-social"><div class="muted">تابعنا على</div><div class="social">${heroSoc}</div></div>`);
+
   if (A.needConfig($('#featured'))) return;
 
   try {
