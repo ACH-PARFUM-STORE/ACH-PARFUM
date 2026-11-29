@@ -10,5 +10,10 @@ window.ACH = {
   CURRENCY: "دج",
   STORE_NAME: "ACH PARFUM",
   // اختياري: رقم واتساب للتواصل بصيغة دولية بدون + مثل 213550000000
-  WHATSAPP: ""
+  WHATSAPP: "",
+    SOCIAL: {
+    facebook: "",
+    instagram: "",
+    tiktok: ""
+  },
 };
