@@ -319,3 +319,10 @@ pre.code{background:#0c0c0c;border:1px solid var(--line);border-radius:10px;padd
 .hero-social{margin-top:26px}
 .hero-social .social{margin:8px 0 0}
 .hero-social .social-link{padding:9px 26px;font-size:16px;background:rgba(201,162,75,.08)}
+
+/* ---------- Social logos (تظهر إذا وُضعت الملفات في img/social/) ---------- */
+.social-link.icon{display:inline-grid;place-items:center;width:38px;height:38px;padding:8px;border-radius:50%;background:#f4efe4;border-color:var(--gold)}
+.social-link.icon .sl-name{display:none}
+.social-link.icon img{width:100%;height:100%;object-fit:contain;display:block}
+.topbar .social-link.icon{width:28px;height:28px;padding:5px}
+.hero-social .social-link.icon{width:52px;height:52px;padding:12px;background:#f4efe4}

@@ -11,6 +11,7 @@
 
   const heroSoc = A.socialLinks();
   if (heroSoc) $('.hero .container').insertAdjacentHTML('beforeend', `<div class="hero-social"><div class="muted">تابعنا على</div><div class="social">${heroSoc}</div></div>`);
+  A.decorateSocial($('.hero'));
 
   if (A.needConfig($('#featured'))) return;
 

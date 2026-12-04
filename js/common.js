@@ -94,8 +94,26 @@
   function socialLinks() {
     const S = cfg.SOCIAL || {};
     return [['facebook', 'فيسبوك'], ['instagram', 'إنستغرام'], ['tiktok', 'تيك توك']]
-      .map(([k, label]) => { const u = safeUrl(S[k]); return u ? `<a class="social-link" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${label}</a>` : ''; })
+      .map(([k, label]) => { const u = safeUrl(S[k]); return u ? `<a class="social-link" data-k="${k}" aria-label="${label}" href="${esc(u)}" target="_blank" rel="noopener noreferrer"><span class="sl-name">${label}</span></a>` : ''; })
       .join('');
+  }
+
+  // إن وُجد ملف شعار في img/social/ (facebook.svg أو .png ... إلخ) يُعرض بدل الاسم تلقائياً،
+  // وإن لم يوجد يبقى الاسم ظاهراً.
+  function decorateSocial(root) {
+    (root || document).querySelectorAll('.social-link[data-k]:not([data-ic])').forEach((a) => {
+      a.dataset.ic = '1';
+      const exts = ['svg', 'png'];
+      const attempt = (i) => {
+        if (i >= exts.length) return;
+        const img = new Image();
+        img.alt = '';
+        img.onload = () => { a.classList.add('icon'); a.prepend(img); };
+        img.onerror = () => attempt(i + 1);
+        img.src = 'img/social/' + a.dataset.k + '.' + exts[i];
+      };
+      attempt(0);
+    });
   }
 
   function layout(active) {
@@ -147,6 +165,7 @@
         <div>عطور مركّبة حسب الطلب — تركيز وحجم على ذوقك</div>
         <div style="margin-top:6px;font-size:12px">© ${new Date().getFullYear()} ACH PARFUM</div></div>`;
     }
+    decorateSocial();
   }
 
   function needConfig(container) {
@@ -309,6 +328,6 @@
     getCart, saveCart, addToCart, cartCount,
     getUser, isAdmin, layout, needConfig,
     loadCatalog, loadPerfume, loadFamilies, loadNotes, normalizePerfume, rank, PERFUME_SELECT,
-    getFavs, toggleFav, bindFavs, noteCircle, card, showError, BOTTLE, ICONS, socialLinks
+    getFavs, toggleFav, bindFavs, noteCircle, card, showError, BOTTLE, ICONS, socialLinks, decorateSocial
   };
 })();
