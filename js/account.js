@@ -26,6 +26,10 @@
         </div>
         <div class="field"><label class="lbl" for="r-phone">رقم الهاتف</label><input id="r-phone" class="input" type="tel" dir="ltr" maxlength="30"></div>
         <div class="field"><label class="lbl" for="r-address">العنوان</label><input id="r-address" class="input" maxlength="400"></div>
+        <div class="grid2">
+          <div class="field"><label class="lbl" for="r-bdate">تاريخ الازدياد</label><input id="r-bdate" class="input" type="date" dir="ltr" min="1920-01-01" max="${new Date().toISOString().slice(0, 10)}"></div>
+          <div class="field"><label class="lbl" for="r-bplace">مكان الازدياد</label><input id="r-bplace" class="input" maxlength="120"></div>
+        </div>
         <div class="field"><label class="lbl" for="r-email">البريد الإلكتروني</label><input id="r-email" class="input" type="email" dir="ltr" required></div>
         <div class="field"><label class="lbl" for="r-pass">كلمة المرور (6 أحرف على الأقل)</label><input id="r-pass" class="input" type="password" minlength="6" dir="ltr" required></div>
         <button class="btn btn-block" type="submit">إنشاء الحساب</button>
@@ -61,7 +65,8 @@
           emailRedirectTo: location.origin + location.pathname,
           data: {
             first_name: $('#r-first').value.trim(), last_name: $('#r-last').value.trim(),
-            phone: $('#r-phone').value.trim(), address: $('#r-address').value.trim()
+            phone: $('#r-phone').value.trim(), address: $('#r-address').value.trim(),
+            birth_date: $('#r-bdate').value || '', birth_place: $('#r-bplace').value.trim()
           }
         }
       });
@@ -88,7 +93,7 @@
     const [{ data: prof }, admin] = await Promise.all([
       sb.from('profiles').select('*').eq('id', user.id).maybeSingle(), A.isAdmin()
     ]);
-    const p = prof || { first_name: '', last_name: '', phone: '', address: '' };
+    const p = prof || { first_name: '', last_name: '', phone: '', address: '', birth_date: null, birth_place: '' };
     let loyalty = null;
     try { const lr = await sb.rpc('my_loyalty'); if (!lr.error) loyalty = lr.data; } catch (e) { /* نظام الولاء غير مفعّل بعد */ }
     acct.innerHTML = `<div class="page-head" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
@@ -159,6 +164,10 @@
             </div>
             <div class="field"><label class="lbl">رقم الهاتف</label><input id="p-phone" class="input" type="tel" dir="ltr" value="${esc(p.phone)}" maxlength="30"></div>
             <div class="field"><label class="lbl">العنوان</label><textarea id="p-address" class="input" maxlength="400">${esc(p.address)}</textarea></div>
+            <div class="grid2">
+              <div class="field"><label class="lbl">تاريخ الازدياد</label><input id="p-bdate" class="input" type="date" dir="ltr" value="${esc(p.birth_date || '')}" min="1920-01-01" max="${new Date().toISOString().slice(0, 10)}"></div>
+              <div class="field"><label class="lbl">مكان الازدياد</label><input id="p-bplace" class="input" value="${esc(p.birth_place || '')}" maxlength="120"></div>
+            </div>
             <button class="btn" type="submit">حفظ البيانات</button>
           </form>
           <hr style="border:0;border-top:1px solid var(--line);margin:24px 0">
@@ -170,7 +179,8 @@
           const row = {
             id: user.id, email: user.email || '',
             first_name: $('#p-first').value.trim(), last_name: $('#p-last').value.trim(),
-            phone: $('#p-phone').value.trim(), address: $('#p-address').value.trim()
+            phone: $('#p-phone').value.trim(), address: $('#p-address').value.trim(),
+            birth_date: $('#p-bdate').value || null, birth_place: $('#p-bplace').value.trim()
           };
           const { error } = await sb.from('profiles').upsert(row);
           Object.assign(p, row);

@@ -582,9 +582,9 @@
       r.name = o.first_name + ' ' + o.last_name; r.n++; r.sum += Number(o.total); guests.set(k, r);
     });
     pane.innerHTML = `<h2>العملاء المسجّلون (${profiles.length})</h2>
-      <div class="table-wrap"><table class="t"><thead><tr><th>الاسم</th><th>البريد</th><th>الهاتف</th><th>العنوان</th><th>التسجيل</th><th>الطلبات</th><th>المشتريات</th></tr></thead><tbody>
-      ${profiles.map((p) => { const s = byUser.get(p.id) || { n: 0, sum: 0 }; return `<tr><td>${esc((p.first_name + ' ' + p.last_name).trim() || '—')}</td><td dir="ltr" style="text-align:start">${esc(p.email)}</td><td dir="ltr" style="text-align:start">${esc(p.phone)}</td><td>${esc(p.address)}</td><td>${esc(fmtDate(p.created_at))}</td><td>${s.n}</td><td>${esc(fmt(s.sum))}</td></tr>`; }).join('')
-        || '<tr><td colspan="7" class="center muted" style="padding:24px">لا يوجد عملاء مسجّلون.</td></tr>'}</tbody></table></div>
+      <div class="table-wrap"><table class="t"><thead><tr><th>الاسم</th><th>البريد</th><th>الهاتف</th><th>العنوان</th><th>تاريخ الازدياد</th><th>مكان الازدياد</th><th>التسجيل</th><th>الطلبات</th><th>المشتريات</th></tr></thead><tbody>
+      ${profiles.map((p) => { const s = byUser.get(p.id) || { n: 0, sum: 0 }; return `<tr><td>${esc((p.first_name + ' ' + p.last_name).trim() || '—')}</td><td dir="ltr" style="text-align:start">${esc(p.email)}</td><td dir="ltr" style="text-align:start">${esc(p.phone)}</td><td>${esc(p.address)}</td><td dir="ltr" style="text-align:start">${esc(p.birth_date || '—')}</td><td>${esc(p.birth_place || '—')}</td><td>${esc(fmtDate(p.created_at))}</td><td>${s.n}</td><td>${esc(fmt(s.sum))}</td></tr>`; }).join('')
+        || '<tr><td colspan="9" class="center muted" style="padding:24px">لا يوجد عملاء مسجّلون.</td></tr>'}</tbody></table></div>
       <h2 style="margin-top:30px">زبائن اشتروا بدون حساب (${guests.size})</h2>
       <div class="table-wrap"><table class="t"><thead><tr><th>الاسم</th><th>الهاتف</th><th>الطلبات</th><th>المشتريات</th></tr></thead><tbody>
       ${[...guests.values()].sort((a, b) => b.sum - a.sum).map((g) => `<tr><td>${esc(g.name)}</td><td dir="ltr" style="text-align:start">${esc(g.phone)}</td><td>${g.n}</td><td>${esc(fmt(g.sum))}</td></tr>`).join('')
@@ -631,7 +631,7 @@
       e.preventDefault();
       const q = $('#lo-q').value.replace(/[%,()*\\]/g, '').trim();
       if (q.length < 2) return toast('اكتب جزءاً من البريد الإلكتروني', 'err');
-      const { data, error } = await sb.from('profiles').select('id,email,first_name,last_name,phone')
+      const { data, error } = await sb.from('profiles').select('id,email,first_name,last_name,phone,birth_date,birth_place')
         .ilike('email', `%${q}%`).order('email').limit(15);
       if (error) return toast(errMsg(error), 'err');
       found.clear(); data.forEach((p) => found.set(p.id, p));
@@ -685,7 +685,7 @@
 
       box.innerHTML = `<div class="panel-box">
         <div class="toolbar" style="margin-bottom:6px"><h3 style="margin:0">${esc(nameOf(u))}</h3>
-          <span class="muted" dir="ltr">${esc(u.email)}</span>${u.phone ? `<span class="muted" dir="ltr">${esc(u.phone)}</span>` : ''}
+          <span class="muted" dir="ltr">${esc(u.email)}</span>${u.phone ? `<span class="muted" dir="ltr">${esc(u.phone)}</span>` : ''}${u.birth_date ? `<span class="muted">وُلد في ${esc(u.birth_date)}${u.birth_place ? ' — ' + esc(u.birth_place) : ''}</span>` : (u.birth_place ? `<span class="muted">مكان الازدياد: ${esc(u.birth_place)}</span>` : '')}
           <span class="spacer"></span><span class="chip gold">بطاقات مكتملة: ${done}</span></div>
         <div class="grid2" style="align-items:start;margin-top:12px">
           <div><div class="loyalty-card" style="max-width:none"><div class="lc-head"><span class="lc-brand">ACH PARFUM</span><span class="lc-title">بطاقة الولاء</span></div>
@@ -782,7 +782,7 @@
     // ---------- كل المكافآت ----------
     async function loadRewards() {
       const rows = await fetchAll((a, b) => sb.from('loyalty_rewards')
-        .select('*,profiles(first_name,last_name,email,phone)').order('created_at', { ascending: false }).range(a, b));
+        .select('*,profiles(first_name,last_name,email,phone,birth_date,birth_place)').order('created_at', { ascending: false }).range(a, b));
       rewardRows.clear(); rows.forEach((r) => rewardRows.set(r.id, r));
       const open = rows.filter((r) => r.status === 'pending' || r.status === 'available'), used = rows.filter((r) => r.status === 'used');
       $('#lo-kpis').innerHTML = `<div class="kpi"><b>${open.length}</b><span>مكافآت متاحة</span></div>
@@ -814,7 +814,7 @@
       const ou = e.target.closest('[data-open-user]');
       if (ou) {
         const r = rewardRows.get(Number(ou.dataset.openUser));
-        if (r && r.profiles) { openCustomer({ id: r.user_id, email: r.profiles.email, first_name: r.profiles.first_name, last_name: r.profiles.last_name, phone: r.profiles.phone });
+        if (r && r.profiles) { openCustomer({ id: r.user_id, email: r.profiles.email, first_name: r.profiles.first_name, last_name: r.profiles.last_name, phone: r.profiles.phone, birth_date: r.profiles.birth_date, birth_place: r.profiles.birth_place });
           $('#lo-detail').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
       }
     });
